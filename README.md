@@ -1,4 +1,4 @@
-# Práctica 0614: despliegue seguro en capas (app.daw.local)
+# Práctica: despliegue seguro en capas.
  
 Nginx como proxy inverso HTTPS delante de una aplicación Node.js/Express aislada, orquestado con Docker Compose.
  
