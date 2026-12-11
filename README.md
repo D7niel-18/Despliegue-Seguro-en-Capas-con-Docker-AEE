@@ -54,7 +54,149 @@ En la prueba 6, la petición redirigida (301) tiene los campos `upstream_*` vac�
  
 ### Evidencias obtenidas
  
-<!-- Pegar aquí el contenido de evidencias.md y comentar cada resultado -->
+#### Prueba 1: estado y salud
+
+```text
+$ docker compose up -d --build
+[... registro de construcción de la imagen omitido ...]
+ Image despliegue-seguro-en-capas-con-docker-aee-app Built 
+ Container daw0614_proxy Running 
+ Container daw0614_app Recreate 
+ Container daw0614_app Recreated 
+ Container daw0614_app Starting 
+ Container daw0614_app Started 
+ Container daw0614_app Waiting 
+ Container daw0614_app Healthy 
+
+$ docker compose ps
+NAME            IMAGE                                           COMMAND                  SERVICE   CREATED          STATUS                   PORTS
+daw0614_app     despliegue-seguro-en-capas-con-docker-aee-app   "docker-entrypoint.s…"   app       9 seconds ago    Up 5 seconds (healthy)   3000/tcp
+daw0614_proxy   nginx:1.27-alpine                               "/docker-entrypoint.…"   proxy     12 seconds ago   Up 11 seconds            0.0.0.0:80->80/tcp, 0.0.0.0:443->443/tcp
+```
+
+**Interpretación:** `daw0614_app` está `Up (healthy)`: el HEALTHCHECK recibe respuesta de `/api/health`. Solo el proxy publica puertos (80 y 443). El `3000/tcp` de la app, sin `->`, es un puerto expuesto en la imagen pero no publicado en el host.
+
+#### Prueba 2: redirección HTTP a HTTPS
+
+```text
+$ curl -sS -I --resolve app.daw.local:80:127.0.0.1 http://app.daw.local/api/health
+HTTP/1.1 301 Moved Permanently
+Server: nginx
+Date: Fri, 11 Dec 2026 07:56:05 GMT
+Content-Type: text/html
+Content-Length: 162
+Connection: keep-alive
+Location: https://app.daw.local/api/health
+```
+
+**Interpretación:** Nginx responde `301 Moved Permanently` y redirige a la misma ruta por HTTPS, así que la aplicación no se sirve en claro. `Server: nginx` no revela la versión.
+
+#### Prueba 3: TLS y cabeceras
+
+```text
+$ curl -sS -kIv --resolve app.daw.local:443:127.0.0.1 https://app.daw.local/api/health
+* Added app.daw.local:443:127.0.0.1 to DNS cache
+* Hostname app.daw.local was found in DNS cache
+* Host app.daw.local:443 was resolved.
+* IPv6: (none)
+* IPv4: 127.0.0.1
+*   Trying 127.0.0.1:443...
+* schannel: disabled automatic use of client certificate
+* ALPN: curl offers http/1.1
+* ALPN: server accepted http/1.1
+* Established connection to app.daw.local (127.0.0.1 port 443) from 127.0.0.1 port 56336 
+* using HTTP/1.x
+> HEAD /api/health HTTP/1.1
+
+> Host: app.daw.local
+
+> User-Agent: curl/8.21.0
+
+> Accept: */*
+
+> 
+
+* Request completely sent off
+* schannel: remote party requests renegotiation
+* schannel: renegotiating SSL/TLS connection
+* schannel: SSL/TLS connection renegotiated
+* schannel: remote party requests renegotiation
+* schannel: renegotiating SSL/TLS connection
+* schannel: SSL/TLS connection renegotiated
+< HTTP/1.1 200 OK
+
+< Server: nginx
+
+< Date: Fri, 11 Dec 2026 07:56:05 GMT
+
+< Content-Type: application/json; charset=utf-8
+
+< Content-Length: 75
+
+< Connection: keep-alive
+
+< X-Powered-By: Express
+
+< ETag: W/"4b-l020qppxjy4mcEPZ7rQt0T/xUmY"
+
+< Strict-Transport-Security: max-age=31536000; includeSubDomains
+
+< X-Content-Type-Options: nosniff
+
+< X-Frame-Options: DENY
+
+< 
+
+* Connection #0 to host app.daw.local:443 left intact
+HTTP/1.1 200 OK
+Server: nginx
+Date: Fri, 11 Dec 2026 07:56:05 GMT
+Content-Type: application/json; charset=utf-8
+Content-Length: 75
+Connection: keep-alive
+X-Powered-By: Express
+ETag: W/"4b-l020qppxjy4mcEPZ7rQt0T/xUmY"
+Strict-Transport-Security: max-age=31536000; includeSubDomains
+X-Content-Type-Options: nosniff
+X-Frame-Options: DENY
+```
+
+**Interpretación:** La respuesta es `200 OK` e incluye HSTS (obliga a usar HTTPS), `nosniff` (impide adivinar el tipo de contenido) y `X-Frame-Options: DENY` (bloquea la carga en marcos). El `curl` de Windows solo ofrece HTTP/1.1 y no muestra la versión TLS ni el certificado, por eso se repite la prueba desde un contenedor:
+
+```text
+$ docker run --rm --add-host app.daw.local:host-gateway curlimages/curl -kIv https://app.daw.local/api/health
+[PEGAR AQUÍ TU SALIDA]
+```
+
+#### Prueba 4: proxy hacia la app
+
+```text
+$ curl -sS -k --resolve app.daw.local:443:127.0.0.1 https://app.daw.local/api/info
+{"modulo":"0614 - Despliegue de Aplicaciones Web","entorno":"Laboratorio Integrador","hostname":"141f112528b5","protocolo_recibido":"https","ip_cliente_propagada":"172.23.0.1","headers":{"host":"app.daw.local","x-forwarded-for":"172.23.0.1","x-forwarded-proto":"https"}}
+```
+
+**Interpretación:** `protocolo_recibido` y `x-forwarded-proto` valen `https`, aunque el tramo interno va por HTTP: Express confía en las cabeceras del proxy (`trust proxy`). La IP propagada, `172.23.0.1`, es la que Nginx ve como origen en la red de Docker.
+
+#### Prueba 5: aislamiento y usuario
+
+```text
+$ curl -sS -I http://127.0.0.1:3000/api/health
+curl: (7) Failed to connect to 127.0.0.1:3000 after 2032 ms: Could not connect to server
+
+$ docker exec daw0614_app whoami
+node
+```
+
+**Interpretación:** La conexión al puerto 3000 del host falla porque no está publicado: a la app solo se llega a través del proxy. El proceso se ejecuta como `node`, no como `root`.
+
+#### Prueba 6: logs JSON
+
+```text
+$ tail -n 5 logs/nginx/app_access.json.log
+{"time":"2026-12-11T07:56:05+00:00","remote_addr":"172.23.0.1","request_method":"HEAD","request_uri":"/api/health","status":301,"body_bytes_sent":0,"request_time":0.000,"http_referrer":"","http_user_agent":"curl/8.21.0","upstream_addr":"","upstream_response_time":"","upstream_status":""}
+{"time":"2026-12-11T07:56:05+00:00","remote_addr":"172.23.0.1","request_method":"HEAD","request_uri":"/api/health","status":200,"body_bytes_sent":0,"request_time":0.002,"http_referrer":"","http_user_agent":"curl/8.21.0","upstream_addr":"172.22.0.2:3000","upstream_response_time":"0.001","upstream_status":"200"}
+{"time":"2026-12-11T07:56:05+00:00","remote_addr":"172.23.0.1","request_method":"GET","request_uri":"/api/info","status":200,"body_bytes_sent":270,"request_time":0.003,"http_referrer":"","http_user_agent":"curl/8.21.0","upstream_addr":"172.22.0.2:3000","upstream_response_time":"0.002","upstream_status":"200"}
+```
  
 ## 4. Registros
  
