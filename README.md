@@ -304,16 +304,3 @@ $ tail -n 5 logs/nginx/app_access.json.log
 {"time":"2026-12-11T07:56:05+00:00","remote_addr":"172.23.0.1","request_method":"HEAD","request_uri":"/api/health","status":200,"body_bytes_sent":0,"request_time":0.002,"http_referrer":"","http_user_agent":"curl/8.21.0","upstream_addr":"172.22.0.2:3000","upstream_response_time":"0.001","upstream_status":"200"}
 {"time":"2026-12-11T07:56:05+00:00","remote_addr":"172.23.0.1","request_method":"GET","request_uri":"/api/info","status":200,"body_bytes_sent":270,"request_time":0.003,"http_referrer":"","http_user_agent":"curl/8.21.0","upstream_addr":"172.22.0.2:3000","upstream_response_time":"0.002","upstream_status":"200"}
 ```
- 
-## 4. Registros
- 
-- `access_log`: `logs/nginx/app_access.json.log`, en JSON con `escape=json`, incluye latencia (`request_time`, `upstream_response_time`) y estado del backend.
-- `error_log`: `/var/log/nginx/error.log` (nivel `warn`), en texto, para diagnosticar fallos del proxy.
- 
-## 5. Recomendaciones para producción real
- 
-1. **Certificados:** sustituir el autofirmado por Let's Encrypt con certbot (requiere un dominio público; `.local` no sirve) y automatizar la renovación y la recarga de Nginx.
-2. **Secretos:** entregar la clave privada mediante Docker Secrets (Swarm, o `secrets` de Compose) o HashiCorp Vault, con permisos mínimos y rotación.
-3. **Observabilidad:** recoger el log JSON con Grafana Alloy hacia Loki, o con Filebeat hacia Elasticsearch/Kibana; alertar sobre errores 5xx y latencia.
-4. **Rotación de logs:** configurar `logrotate` para evitar llenar el disco.
-5. **Endurecimiento:** fijar las imágenes por digest, usar `package-lock.json` con `npm ci`, añadir `Content-Security-Policy` y `Referrer-Policy`, limitar peticiones (`limit_req`), definir límites de CPU y memoria y desactivar `x-powered-by` en Express.
