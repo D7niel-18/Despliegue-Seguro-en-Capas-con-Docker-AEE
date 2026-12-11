@@ -62,7 +62,7 @@ docker compose down
 
 ## 3. Pruebas de verificación
  
-`./verificar.sh` ejecuta las seis pruebas y guarda las salidas en `evidencias.md`.
+`bash verificar.sh` ejecuta las seis pruebas y guarda las salidas en `evidencias.md`.
  
 | ID | Prueba | Resultado esperado | Qué demuestra |
 |----|--------|--------------------|---------------|
