@@ -24,19 +24,42 @@ Cliente (host)
 | `trust proxy 1` | Express toma IP y protocolo de las cabeceras de un único proxy |
  
 ## 2. Despliegue
- 
-Requisitos: Docker con Compose v2, OpenSSL, curl y Git (en Windows, usar Git Bash).
- 
+
+**1. Clonar el repositorio**
+
 ```bash
-./generar-certificado.sh        # crea .crt y .key en nginx/certs/
+git clone https://github.com/D7niel-18/Despliegue-Seguro-en-Capas-con-Docker-AEE.git
+cd Despliegue-Seguro-en-Capas-con-Docker-AEE
+```
+
+**2. Generar el certificado y la clave privada**
+
+```bash
+bash generar-certificado.sh
+```
+
+Crea en `nginx/certs/` un certificado autofirmado RSA de 2048 bits, válido 365 días y con SAN para `app.daw.local`, `localhost` y `127.0.0.1`. La clave `.key` no se sube a Git.
+
+**3. Construir y arrancar los contenedores**
+
+```bash
 docker compose up -d --build
 docker compose ps
 ```
- 
-Para abrirlo en el navegador, añadir `127.0.0.1 app.daw.local` al fichero hosts. El aviso de certificado es normal por ser autofirmado.
- 
-Parada: `docker compose down`
- 
+
+`daw0614_app` debe aparecer como `Up (healthy)` y `daw0614_proxy` como `Up`.
+
+**4. Probar la aplicación**
+
+- https://localhost/api/health
+- https://localhost/api/info
+
+**5. Parar el entorno**
+
+```bash
+docker compose down
+```
+
 ## 3. Pruebas de verificación
  
 `./verificar.sh` ejecuta las seis pruebas y guarda las salidas en `evidencias.md`.
@@ -164,9 +187,93 @@ X-Frame-Options: DENY
 **Interpretación:** La respuesta es `200 OK` e incluye HSTS (obliga a usar HTTPS), `nosniff` (impide adivinar el tipo de contenido) y `X-Frame-Options: DENY` (bloquea la carga en marcos). El `curl` de Windows solo ofrece HTTP/1.1 y no muestra la versión TLS ni el certificado, por eso se repite la prueba desde un contenedor:
 
 ```text
-$ docker run --rm --add-host app.daw.local:host-gateway curlimages/curl -kIv https://app.daw.local/api/health
-[PEGAR AQUÍ TU SALIDA]
+$ docker run --rm --add-host app.daw.local:host-gateway curlimages/curl -sS -kIv https://app.daw.local/api/health
+*   Trying [fdc4:f303:9324::254]:443...
+* Immediate connect fail for fdc4:f303:9324::254: Network unreachable
+* connect to fdc4:f303:9324::254 port 443 from :: port 0 failed: Network unreachable
+* Host app.daw.local:443 was resolved.
+* IPv6: fdc4:f303:9324::254
+* IPv4: 192.168.65.254
+*   Trying 192.168.65.254:443...
+* ALPN: curl offers h2,http/1.1
+} [5 bytes data]
+* TLSv1.3 (OUT), TLS handshake, Client hello (1):
+} [1559 bytes data]
+* SSL Trust: peer verification disabled
+{ [5 bytes data]
+* TLSv1.3 (IN), TLS handshake, Server hello (2):
+{ [122 bytes data]
+* TLSv1.3 (IN), TLS change cipher, Change cipher spec (1):
+{ [1 bytes data]
+* TLSv1.3 (IN), TLS handshake, Encrypted Extensions (8):
+{ [19 bytes data]
+* TLSv1.3 (IN), TLS handshake, Certificate (11):
+{ [909 bytes data]
+* TLSv1.3 (IN), TLS handshake, CERT verify (15):
+{ [264 bytes data]
+* TLSv1.3 (IN), TLS handshake, Finished (20):
+{ [52 bytes data]
+* TLSv1.3 (OUT), TLS change cipher, Change cipher spec (1):
+} [1 bytes data]
+* TLSv1.3 (OUT), TLS handshake, Finished (20):
+} [52 bytes data]
+* SSL connection using TLSv1.3 / TLS_AES_256_GCM_SHA384 / x25519 / RSASSA-PSS
+* ALPN: server accepted h2
+* Server certificate:
+*   subject: CN=app.daw.local; O=DAW; OU=DAW0614
+*   start date: Dec 11 07:52:53 2026 GMT
+*   expire date: Dec 11 07:52:53 2027 GMT
+*   issuer: CN=app.daw.local; O=DAW; OU=DAW0614
+*   Certificate level 0: Public key type RSA (2048/112 Bits/secBits), signed using sha256WithRSAEncryption
+* OpenSSL verify result: 12
+*  SSL certificate verification failed, continuing anyway!
+* Established connection to app.daw.local (192.168.65.254 port 443) from 172.17.0.2 port 33302 
+* [HTTP/2] [1] OPENED stream for https://app.daw.local/api/health
+* [HTTP/2] [1] [:method: HEAD]
+* [HTTP/2] [1] [:scheme: https]
+* [HTTP/2] [1] [:authority: app.daw.local]
+* [HTTP/2] [1] [:path: /api/health]
+* [HTTP/2] [1] [user-agent: curl/8.24.0]
+* [HTTP/2] [1] [accept: */*]
+} [5 bytes data]
+> HEAD /api/health HTTP/2
+> Host: app.daw.local
+> User-Agent: curl/8.24.0
+> Accept: */*
+> 
+* Request completely sent off
+} [5 bytes data]
+* TLSv1.3 (IN), TLS handshake, Newsession Ticket (4):
+{ [265 bytes data]
+* TLSv1.3 (IN), TLS handshake, Newsession Ticket (4):
+{ [265 bytes data]
+HTTP/2 200 
+server: nginx
+date: Fri, 11 Dec 2026 08:01:37 GMT
+content-type: application/json; charset=utf-8
+content-length: 77
+x-powered-by: Express
+etag: W/"4d-91ZSMeMuE1l5CZrov3AJICwC7kE"
+strict-transport-security: max-age=31536000; includeSubDomains
+x-content-type-options: nosniff
+x-frame-options: DENY
+
+< HTTP/2 200 
+< server: nginx
+< date: Fri, 11 Dec 2026 08:01:37 GMT
+< content-type: application/json; charset=utf-8
+< content-length: 77
+< x-powered-by: Express
+< etag: W/"4d-91ZSMeMuE1l5CZrov3AJICwC7kE"
+< strict-transport-security: max-age=31536000; includeSubDomains
+< x-content-type-options: nosniff
+< x-frame-options: DENY
+< 
+{ [0 bytes data]
+* Connection #0 to host app.daw.local:443 left intact
 ```
+
+**Interpretación:** Se negocia TLSv1.3 y HTTP/2 con el certificado `CN=app.daw.local` (RSA 2048). La respuesta es `HTTP/2 200`, incluye las tres cabeceras de seguridad y `server: nginx` no muestra la versión. El aviso `verification failed` es esperado porque el certificado es autofirmado y se usa `-k`. El fallo inicial por IPv6 no afecta, ya que curl conecta por IPv4.
 
 #### Prueba 4: proxy hacia la app
 
